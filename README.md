@@ -120,7 +120,7 @@ curl http://127.0.0.1:17890/__shim/health
 需要看真实请求时，抓包默认关闭，这样开启：
 
 ```bash
-DSH_SCNET_SHIM_DEBUG=1 node standalone.mjs
+PORT=17899 DSH_SCNET_SHIM_DEBUG=1 node standalone.mjs
 ```
 
 请求体落在 `/tmp/dsh-scnet-shim/`，只保留最近 30 份。

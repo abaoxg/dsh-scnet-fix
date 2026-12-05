@@ -15,7 +15,9 @@ import path from 'node:path'
 import { createShimServer } from './lib/shim.js'
 
 const HOST = '127.0.0.1'
-const DEFAULT_PORT = 17890
+// 独立启动器默认用 17899，避免和引擎内插件占用的 17890 抢端口。
+// 需要固定在 17890 时：PORT=17890 node standalone.mjs
+const DEFAULT_PORT = Number(process.env.PORT) || 17899
 
 const { server, stats } = createShimServer({
   onStats: (s) => {

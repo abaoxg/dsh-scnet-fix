@@ -1,0 +1,37 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: schema 规范化单测
+        run: node lib/schema-flatten.test.mjs
+      - name: 语法检查
+        run: |
+          node --check index.js
+          node --check lib/shim.js
+          node --check standalone.mjs
+      - name: shim 自检
+        run: |
+          node standalone.mjs &
+          SHIM_PID=$!
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:17899/__shim/health > /tmp/health.json; then break; fi
+            sleep 0.5
+          done
+          cat /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+          kill $SHIM_PID
