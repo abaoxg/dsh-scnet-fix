@@ -1,0 +1,8 @@
+# dsh-scnet-fix bundle patch.
+#
+# 只有一行 insert：把 Host 半身挂进引擎。插件自己在本机起一个环回监听，
+# 把 custom-scnet 的 baseURL 指过来即可；DSH 本体与 node_modules 一行不改。
+- insert:
+    - id: scnet-schema-shim
+      name: 'dsh-scnet-fix'
+      config: {}
