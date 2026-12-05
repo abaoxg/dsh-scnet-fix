@@ -20,6 +20,9 @@ const HOST = '127.0.0.1'
 const DEFAULT_PORT = Number(process.env.PORT) || 17899
 
 const { server, stats } = createShimServer({
+  onRetry: ({ attempt, status }) => {
+    console.log(`  [重试] 上游${status || '断连'}，第 ${attempt} 次`)
+  },
   onStats: (s) => {
     if (s.requests % 20 === 0) console.log('[stats]', JSON.stringify(s))
   },

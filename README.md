@@ -77,6 +77,57 @@ DSH ──▶ 127.0.0.1:17890 ──▶ https://api.scnet.cn
 
 `enum`、`description`、`required` 等说明信息全部保留，不影响模型对工具的理解。
 
+## 限流与断连
+
+SCNet 的限流是**时间窗口突发型**，不是平滑速率限制。实测数据：
+
+| 场景 | 失败率 |
+|---|---|
+| 2 秒一发（顺序） | 约 40% |
+| 10 路并发 | 更严重，且会连续 429 |
+
+关键特征：
+
+- **429 是快速失败**（几十到几百毫秒），重试成本极低
+- 响应头里**没有任何限流元信息**（无 `X-RateLimit-*`、无 `Retry-After`），只能靠退避试探
+- 并发数是最主要诱因，同时打开的请求越多越容易撞
+
+### shim 的两层防护
+
+**1. 并发闸门**
+
+把同时在飞的请求压到 2 个（`DSH_SCNET_SHIM_CONCURRENCY` 可调），其余排队。从源头减少触发概率。
+
+**2. 透明重试**
+
+对 `429 / 503 / 502 / 504` 以及连接层错误自动重发：
+
+- 指数退避，起始 400ms，上限 12s
+- 抖动系数 0.5，打散重试风暴
+- 最多重试 10 次（共 11 次机会）
+- 若上游给了 `Retry-After` 就优先听它的
+
+按实测 40% 失败率算，11 次机会的成功率 ≈ **99.996%**。
+
+只对「还没向客户端写任何字节」的失败重试。SSE 一旦开始下发就不再重试，避免重复内容。
+
+### 实测对比
+
+10 路并发 × 3 波（30 次请求）：
+
+| 配置 | 成功 | 重试次数 |
+|---|---|---|
+| 无重试（原始） | 22/30 | 0 |
+| 6 次重试 + 并发2 | 26/30 | 40 |
+| **10 次重试 + 并发2** | **30/30** | 22 |
+
+### 可调环境变量
+
+```bash
+DSH_SCNET_SHIM_CONCURRENCY=2   # 并发上限，默认 2；网络好可调到 3
+DSH_SCNET_SHIM_DEBUG=1         # 抓包，默认关闭
+```
+
 ## 安装
 
 ```bash
@@ -107,11 +158,14 @@ curl http://127.0.0.1:17890/__shim/health
 ```
 
 ```json
-{"ok":true,"upstream":"https://api.scnet.cn","requests":2,"flattened":8,"lastStatus":200}
+{"ok":true,"upstream":"https://api.scnet.cn","maxConcurrent":2,"active":0,
+ "requests":30,"flattened":8,"lastStatus":200,"retries":22,"rateLimited":22,"connErrors":0}
 ```
 
 - `flattened`：累计规范化的 schema 处数，说明 shim 确实在起作用
 - `lastStatus`：最近一次请求的上游状态，应为 `200`
+- `retries` / `rateLimited`：累计重试次数与其中因 429 触发的次数
+- `active` / `maxConcurrent`：当前在飞请求数与并发上限
 
 随后在 App 里选 `SCNet-Max` 发一条消息即可。
 
@@ -135,8 +189,8 @@ PORT=17899 DSH_SCNET_SHIM_DEBUG=1 node standalone.mjs
 ## 单测
 
 ```bash
-node lib/schema-flatten.test.mjs
-# 通过 22 项
+node lib/schema-flatten.test.mjs   # schema 规范化，22 项
+node lib/shim-retry.test.mjs       # 限流重试逻辑，17 项
 ```
 
 覆盖了「不该改的保持原样」和「该改的改对」两类，包括幂等性验证。
@@ -156,7 +210,8 @@ node lib/schema-flatten.test.mjs
 | `index.js` | 插件入口，用 `ctx.effect` 管理 shim 生命周期 |
 | `lib/shim.js` | 环回转发服务 |
 | `lib/schema-flatten.js` | schema 规范化引擎（核心） |
-| `lib/schema-flatten.test.mjs` | 22 项单测 |
+| `lib/schema-flatten.test.mjs` | schema 规范化单测 22 项 |
+| `lib/shim-retry.test.mjs` | 限流重试逻辑单测 17 项 |
 | `standalone.mjs` | 不依赖引擎的独立启动器 |
 | `cordis.patch.yml` | bundle 声明 |
 

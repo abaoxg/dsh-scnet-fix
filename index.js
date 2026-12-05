@@ -69,7 +69,14 @@ export function apply(ctx) {
 
     const boot = async () => {
       try {
-        const created = createShimServer()
+        const created = createShimServer({
+          onRetry: ({ attempt, status }) => {
+            // 只在偶尔重试时记一行，避免刷屏
+            if (attempt === 1) {
+              logger.info?.(`[dsh-scnet-fix] 上游限流(${status || '断连'})，自动重试中…`)
+            }
+          },
+        })
         server = created.server
         const port = await listenInRange(server, DEFAULT_PORT, DEFAULT_PORT + 40)
         if (closed) {
@@ -77,6 +84,7 @@ export function apply(ctx) {
           return
         }
         logger.info?.(`[dsh-scnet-fix] shim 已就绪 http://${HOST}:${port} → https://api.scnet.cn`)
+        logger.info?.('[dsh-scnet-fix] 已启用限流重试：429/503 自动退避重发，并发上限 2')
         logger.info?.(`[dsh-scnet-fix] 生效方式：custom-scnet.baseURL = http://${HOST}:${port}/api/llm/v1`)
         // 把实际端口写到一个固定文件，配置与排查都读它。
         try {

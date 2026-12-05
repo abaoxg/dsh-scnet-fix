@@ -19,6 +19,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: schema 规范化单测
         run: node lib/schema-flatten.test.mjs
+      - name: 限流重试逻辑单测
+        run: node lib/shim-retry.test.mjs
       - name: 语法检查
         run: |
           node --check index.js
